@@ -1,0 +1,11 @@
+[package]
+name = "mathbot"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+rink-core = { git = "https://github.com/tiffany352/rink-rs/", rev = "14967bd", package = "rink-core", features = ["bundle-files"] }
+rink-sandbox = { git = "https://github.com/tiffany352/rink-rs/", rev = "14967bd", package = "rink-sandbox"}
+serde = "1.0.219"
+tokio = { version = "1.36.0", features = ["macros", "rt-multi-thread"] }
+serenity = { version = "0.12", default-features = false, features = ["client", "builder", "gateway", "model", "rustls_backend"] }
