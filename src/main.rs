@@ -11,6 +11,9 @@ async fn main() {
 				rink_context: std::sync::Arc::new(std::sync::RwLock::new(
 					rink_core::simple_context().unwrap(),
 				)),
+				previous_results: std::sync::Arc::new(std::sync::RwLock::new(
+					std::collections::HashMap::new(),
+				)),
 			})
 			.await
 			.unwrap();
@@ -22,6 +25,11 @@ pub(crate) static GLOBAL: rink_sandbox::Alloc = rink_sandbox::Alloc::new(10_000_
 
 pub struct DiscordEventHandler {
 	rink_context: std::sync::Arc<std::sync::RwLock<rink_core::Context>>,
+	previous_results: std::sync::Arc<
+		std::sync::RwLock<
+			std::collections::HashMap<serenity::all::UserId, rink_core::types::Number>,
+		>,
+	>,
 }
 
 #[serenity::async_trait]
@@ -34,7 +42,13 @@ impl serenity::all::EventHandler for DiscordEventHandler {
 		let serenity::all::Interaction::Command(interaction) = interaction else {
 			return;
 		};
-		let (output, _ephemeral) = match handle_math_command(&interaction) {
+		//let input = interaction.data.options[0].value.as_str().unwrap();
+		// std::thread::spawn(move || {
+		// 			let mut rink_context = rink_core::simple_context().unwrap();
+		// 			let _result = dbg!(rink_core::eval(&mut rink_context, "2^10000000"));
+		// }).join().unwrap();
+		// println!("Test");
+		let (output, _ephemeral) = match handle_math_command(&interaction, &self.previous_results) {
 			Ok(output) => (output, false),
 			Err(output) => (output, true),
 		};
@@ -83,8 +97,8 @@ impl serenity::all::EventHandler for DiscordEventHandler {
 struct MathService;
 
 impl rink_sandbox::Service for MathService {
-	type Req = String;
-	type Res = Result<String, String>;
+	type Req = (String /*Option<rink_core::types::Number>*/,);
+	type Res = Result<(String /*Option<rink_core::types::Number>*/,), String>;
 	type Config = ();
 
 	fn args(_config: &Self::Config) -> Vec<std::ffi::OsString> {
@@ -99,17 +113,24 @@ impl rink_sandbox::Service for MathService {
 		Ok(MathService)
 	}
 
-	fn handle(&self, input: Self::Req) -> Self::Res {
+	fn handle(&self, (input /*previous_result*/,): Self::Req) -> Self::Res {
 		let mut rink_context = rink_core::simple_context().unwrap();
+		//rink_context.save_previous_result = true;
+		//rink_context.previous_result = previous_result;
 		rink_core::eval(&mut rink_context, &input)
-			.map(|reply| reply.to_string())
+			.map(|reply| (reply.to_string() /*rink_context.previous_result*/,))
 			.map_err(|e| e.to_string())
 	}
 }
 
 fn handle_math_command(
-	//_rink_context: &std::sync::Arc<std::sync::RwLock<rink_core::Context>>,
+	//	rink_context: &std::sync::Arc<std::sync::RwLock<rink_core::Context>>,
 	interaction: &serenity::all::CommandInteraction,
+	previous_results: &std::sync::Arc<
+		std::sync::RwLock<
+			std::collections::HashMap<serenity::all::UserId, rink_core::types::Number>,
+		>,
+	>,
 ) -> Result<String, String> {
 	if interaction.data.name.as_str() != "math" {
 		panic!();
@@ -124,10 +145,14 @@ fn handle_math_command(
 	};
 
 	// let Ok(mut rink_context) = rink_context.write() else {
-	// 	return;
+	// 	panic!();
+	// };
+	// let previous_result = {
+	// 	let previous_results = previous_results.read().unwrap();
+	// 	previous_results.get(&interaction.user.id).cloned()
 	// };
 	let mut sandbox = rink_sandbox::Sandbox::<MathService>::new(()).unwrap();
-	let response = match sandbox.execute(arg.to_string()) {
+	let response = match sandbox.execute((arg.to_string() /*previous_result*/,)) {
 		Ok(response) => response,
 		Err(e) => {
 			println!("Sandbox gave up: {e:?}");
@@ -136,8 +161,13 @@ fn handle_math_command(
 			);
 		}
 	};
-	response
-		.result
-		.map(|reply| reply.to_string())
-		.map_err(|error| error.to_string())
+	match response.result {
+		// Ok((text, Some(result))) => {
+		// 	let mut previous_results = previous_results.write().unwrap();
+		// 	previous_results.insert(interaction.user.id, result);
+		// 	Ok(text)
+		// }
+		Ok((text /*None*/,)) => Ok(text),
+		Err(e) => Err(e),
+	}
 }
